@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ErrKeyNotFound is returned when a key is not found.
@@ -29,25 +30,64 @@ var ErrOverflow = errors.New("integer overflow")
 // ErrUnbalancedKV is returned when the number of keys and values is not equal.
 var ErrUnbalancedKV = errors.New("unbalanced key-value pairs")
 
+// Item is a key-value pair with an expiration time.
+type Item struct {
+	val      string
+	expireAt int64
+}
+
 // Store represents the key-value store.
 type Store struct {
-	db map[string]string
-	mu sync.Mutex // removed when executer is implemented
+	db  map[string]*Item
+	mu  sync.Mutex       // removed when executer is implemented
+	now func() time.Time // testing injection only
 }
 
 // NewStore creates a new store.
 func NewStore() *Store {
 	return &Store{
-		db: make(map[string]string),
+		db: make(map[string]*Item),
 		mu: sync.Mutex{},
+		now: func() time.Time {
+			return time.Now()
+		},
 	}
+}
+
+// getItem gets an item from the store. Deletes the item if it has expired.
+// Lock must be held by the caller.
+// Returns: The item and a boolean indicating if the key exists.
+func (s *Store) getItem(key string) (*Item, bool) {
+	item, ok := s.db[key]
+	if !ok {
+		return nil, false
+	}
+	if item.expireAt != 0 && item.expireAt <= s.now().UnixMilli() {
+		delete(s.db, key)
+		return nil, false
+	}
+	return item, true
 }
 
 // Set sets a value in the store.
 func (s *Store) Set(key, value string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.db[key] = value
+	s.db[key] = &Item{
+		val:      value,
+		expireAt: 0,
+	}
+}
+
+// SetWithExpire sets a value in the store with an expiration time in milliseconds.
+func (s *Store) SetWithExpire(key string, value string, ms int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.db[key] = &Item{
+		val:      value,
+		expireAt: s.now().Add(time.Duration(ms) * time.Millisecond).UnixMilli(),
+	}
 }
 
 // SetMany sets multiple values in the store.
@@ -59,20 +99,77 @@ func (s *Store) SetMany(keys []string, values []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range keys {
-		s.db[keys[i]] = values[i]
+		s.db[keys[i]] = &Item{
+			val:      values[i],
+			expireAt: 0,
+		}
 	}
 	return nil
+}
+
+// SetExpire sets the expiration time of a key in milliseconds.
+// Returns: 1 if the key exists 0 otherwise.
+func (s *Store) SetExpire(key string, ms int64) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	item, ok := s.getItem(key)
+	if !ok {
+		return 0
+	}
+	if ms <= 0 {
+		delete(s.db, key)
+		return 1
+	}
+	item.expireAt = s.now().Add(time.Duration(ms) * time.Millisecond).UnixMilli()
+	return 1
+}
+
+// GetExpire returns the time to live of a key in milliseconds.
+// Returns: -2 key missing, -1 key exists but no ttl, otherwise the time to live in milliseconds.
+func (s *Store) GetExpire(key string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now().UnixMilli()
+	item, ok := s.db[key]
+	if !ok {
+		return -2
+	}
+	if item.expireAt != 0 && item.expireAt-now <= 0 {
+		delete(s.db, key)
+		return -2
+	}
+	if item.expireAt == 0 {
+		return -1
+	}
+	return item.expireAt - now
+}
+
+// ClearExpire clears the expiration time of a key.
+// Returns: 1 if the key exists and has an expiration time, 0 otherwise.
+func (s *Store) ClearExpire(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.getItem(key)
+	if !ok {
+		return 0
+	}
+	if item.expireAt == 0 {
+		return 0
+	}
+	item.expireAt = 0
+	return 1
 }
 
 // Get gets a value from the store.
 func (s *Store) Get(key string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	value, ok := s.db[key]
+	item, ok := s.getItem(key)
 	if !ok {
 		return "", ErrKeyNotFound
 	}
-	return value, nil
+	return item.val, nil
 }
 
 // GetMany gets multiple values from the store.
@@ -84,12 +181,12 @@ func (s *Store) GetMany(keys ...string) ([]string, []bool) {
 	exists := make([]bool, 0, len(keys))
 
 	for _, key := range keys {
-		value, ok := s.db[key]
+		item, ok := s.getItem(key)
 		if !ok {
 			values = append(values, "")
 			exists = append(exists, false)
 		} else {
-			values = append(values, value)
+			values = append(values, item.val)
 			exists = append(exists, true)
 		}
 	}
@@ -110,7 +207,7 @@ func (s *Store) DeleteMany(keys ...string) int {
 	defer s.mu.Unlock()
 	n := 0
 	for _, key := range keys {
-		if _, ok := s.db[key]; ok {
+		if _, ok := s.getItem(key); ok {
 			delete(s.db, key)
 			n++
 		}
@@ -125,7 +222,7 @@ func (s *Store) Exists(keys ...string) int {
 	defer s.mu.Unlock()
 	n := 0
 	for _, key := range keys {
-		if _, ok := s.db[key]; ok {
+		if _, ok := s.getItem(key); ok {
 			n++
 		}
 	}
@@ -136,14 +233,20 @@ func (s *Store) Exists(keys ...string) int {
 func (s *Store) Size() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.db)
+	n := 0
+	for key := range s.db {
+		if _, ok := s.getItem(key); ok {
+			n++
+		}
+	}
+	return n
 }
 
 // Drop drops the store.
 func (s *Store) Drop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.db = make(map[string]string)
+	s.db = make(map[string]*Item)
 }
 
 // Keys returns all keys that match the pattern.
@@ -154,30 +257,33 @@ func (s *Store) Keys(pattern string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// normalize the pattern to a regex pattern
-	out := "^"
+	var out strings.Builder
+	out.WriteString("^")
 	i := 0
 	for i < len(pattern) {
 		switch pattern[i] {
 		case '*':
-			out += ".*"
+			out.WriteString(".*")
 		case '?':
-			out += "."
+			out.WriteString(".")
 		case '[':
 			// find the closing bracket
 			end := strings.IndexByte(pattern[i:], ']')
 			if end == -1 {
 				return nil, ErrInvalidPattern
 			}
-			out += "[" + pattern[i+1:i+end] + "]"
+			out.WriteString("[")
+			out.WriteString(pattern[i+1 : i+end])
+			out.WriteString("]")
 			i += end
 		default:
-			out += regexp.QuoteMeta(pattern[i : i+1])
+			out.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
 		}
 		i++
 	}
-	out += "$"
+	out.WriteString("$")
 
-	re, err := regexp.Compile(out)
+	re, err := regexp.Compile(out.String())
 	if err != nil {
 		return nil, ErrInvalidPattern
 	}
@@ -185,7 +291,7 @@ func (s *Store) Keys(pattern string) ([]string, error) {
 	keys := make([]string, 0, len(s.db))
 
 	for key := range s.db {
-		if re.MatchString(key) {
+		if _, ok := s.getItem(key); ok && re.MatchString(key) {
 			keys = append(keys, key)
 		}
 	}
@@ -201,20 +307,23 @@ func (s *Store) Incr(key string, delta int64) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	v, ok := s.db[key]
+	item, ok := s.getItem(key)
 	if !ok {
-		v = "0"
+		item = &Item{
+			val:      "0",
+			expireAt: 0,
+		}
 	}
 
 	// check if the value is a valid integer
 	// +8, 08, -08, 008, etc. are invalid
-	if strings.HasPrefix(v, "+") ||
-		(len(v) > 1 && v[0] == '0') ||
-		(len(v) > 1 && v[0] == '-' && v[1] == '0') {
+	if strings.HasPrefix(item.val, "+") ||
+		(len(item.val) > 1 && item.val[0] == '0') ||
+		(len(item.val) > 1 && item.val[0] == '-' && item.val[1] == '0') {
 		return 0, ErrNotInt
 	}
 
-	n, err := strconv.ParseInt(v, 10, 64)
+	n, err := strconv.ParseInt(item.val, 10, 64)
 
 	if err != nil {
 		return 0, ErrNotInt
@@ -229,7 +338,10 @@ func (s *Store) Incr(key string, delta int64) (int64, error) {
 	}
 
 	n += delta
-	s.db[key] = strconv.FormatInt(n, 10)
+	item.val = strconv.FormatInt(n, 10)
+	if !ok {
+		s.db[key] = item
+	}
 	return n, nil
 }
 
@@ -239,10 +351,15 @@ func (s *Store) Incr(key string, delta int64) (int64, error) {
 func (s *Store) Append(key, value string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v, ok := s.db[key]
+	item, ok := s.getItem(key)
 	if !ok {
-		v = ""
+		s.db[key] = &Item{
+			val:      "",
+			expireAt: 0,
+		}
+		item = s.db[key]
 	}
-	s.db[key] = v + value
-	return len(s.db[key]), nil
+	item.val += value
+
+	return len(item.val), nil
 }

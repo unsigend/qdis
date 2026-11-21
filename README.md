@@ -66,10 +66,34 @@ Return: simple string `OK`.
 List keys matching glob `*`, `?`, `[abc]`. Order is undefined.  
 Return: array of bulk strings.
 
+**`EXPIRE`** `key seconds`  
+Set a timeout on key. Zero or negative seconds delete the key.  
+Return: integer `1` if the timeout was set, `0` if the key does not exist.
+
+**`PEXPIRE`** `key milliseconds`  
+Same as `EXPIRE` with a timeout in milliseconds.  
+Return: integer `1` if the timeout was set, `0` if the key does not exist.
+
+**`TTL`** `key`  
+Remaining time to live in seconds (floored).  
+Return: integer; `-2` if the key does not exist, `-1` if it has no timeout, otherwise seconds remaining.
+
+**`PTTL`** `key`  
+Remaining time to live in milliseconds.  
+Return: integer; `-2` if the key does not exist, `-1` if it has no timeout, otherwise milliseconds remaining.
+
+**`PERSIST`** `key`  
+Remove the timeout from key.  
+Return: integer `1` if the timeout was removed, `0` if the key does not exist or has no timeout.
+
 ### String
 
 **`SET`** `key value`  
 Set key to hold the string value. Overwrites any existing value.  
+Return: simple string `OK`.
+
+**`SETEX`** `key seconds value`  
+Set key to `value` and a timeout in seconds. Zero or negative seconds are an error.  
 Return: simple string `OK`.
 
 **`GET`** `key`  

@@ -16,7 +16,7 @@ func (c *Command) pingCmd(w *resp.Writer, _ *store.Store) error {
 		return w.WriteString("PONG")
 	}
 	if len(c.Args) > 1 {
-		return c.badArgErr(w, "ping")
+		return badArgErr(w, "ping")
 	}
 	return w.WriteBulk([]byte(c.Args[0]))
 }
@@ -24,7 +24,7 @@ func (c *Command) pingCmd(w *resp.Writer, _ *store.Store) error {
 // echoCmd runs the ECHO command.
 func (c *Command) echoCmd(w *resp.Writer, _ *store.Store) error {
 	if len(c.Args) != 1 {
-		return c.badArgErr(w, "echo")
+		return badArgErr(w, "echo")
 	}
 	return w.WriteBulk([]byte(c.Args[0]))
 }

@@ -7,8 +7,8 @@ package cmds
 
 import (
 	"errors"
+	"math"
 	"strconv"
-	"strings"
 
 	"github.com/unsigend/qdis/internal/resp"
 	"github.com/unsigend/qdis/internal/store"
@@ -17,7 +17,7 @@ import (
 // setCmd runs the SET command.
 func (c *Command) setCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) != 2 {
-		return c.badArgErr(w, "set")
+		return badArgErr(w, "set")
 	}
 	st.Set(c.Args[0], c.Args[1])
 	return w.WriteString("OK")
@@ -26,7 +26,7 @@ func (c *Command) setCmd(w *resp.Writer, st *store.Store) error {
 // getCmd runs the GET command.
 func (c *Command) getCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) != 1 {
-		return c.badArgErr(w, "get")
+		return badArgErr(w, "get")
 	}
 	v, err := st.Get(c.Args[0])
 	if err != nil {
@@ -38,7 +38,7 @@ func (c *Command) getCmd(w *resp.Writer, st *store.Store) error {
 // incrCmd runs the INCR command.
 func (c *Command) incrCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) != 1 {
-		return c.badArgErr(w, "incr")
+		return badArgErr(w, "incr")
 	}
 	n, err := st.Incr(c.Args[0], 1)
 	if err != nil {
@@ -56,14 +56,10 @@ func (c *Command) incrCmd(w *resp.Writer, st *store.Store) error {
 // incrbyCmd runs the INCRBY command.
 func (c *Command) incrbyCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) != 2 {
-		return c.badArgErr(w, "incrby")
+		return badArgErr(w, "incrby")
 	}
 
-	// check if the value is a valid integer
-	// +8, 08, -08, 008, etc. are invalid
-	if strings.HasPrefix(c.Args[1], "+") ||
-		(len(c.Args[1]) > 1 && c.Args[1][0] == '0') ||
-		(len(c.Args[1]) > 1 && c.Args[1][0] == '-' && c.Args[1][1] == '0') {
+	if !checkInt(c.Args[1]) {
 		return w.WriteError("ERR value is not an integer or out of range")
 	}
 
@@ -87,7 +83,7 @@ func (c *Command) incrbyCmd(w *resp.Writer, st *store.Store) error {
 // appendCmd runs the APPEND command.
 func (c *Command) appendCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) != 2 {
-		return c.badArgErr(w, "append")
+		return badArgErr(w, "append")
 	}
 	n, err := st.Append(c.Args[0], c.Args[1])
 	if err != nil {
@@ -99,7 +95,7 @@ func (c *Command) appendCmd(w *resp.Writer, st *store.Store) error {
 // msetCmd runs the MSET command.
 func (c *Command) msetCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) == 0 || len(c.Args)%2 != 0 {
-		return c.badArgErr(w, "mset")
+		return badArgErr(w, "mset")
 	}
 
 	keys := make([]string, 0, len(c.Args)/2)
@@ -122,7 +118,7 @@ func (c *Command) msetCmd(w *resp.Writer, st *store.Store) error {
 // mgetCmd runs the MGET command.
 func (c *Command) mgetCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) == 0 {
-		return c.badArgErr(w, "mget")
+		return badArgErr(w, "mget")
 	}
 	values, exists := st.GetMany(c.Args...)
 
@@ -145,4 +141,26 @@ func (c *Command) mgetCmd(w *resp.Writer, st *store.Store) error {
 		}
 	}
 	return nil
+}
+
+// setexCmd runs the SETEX command.
+func (c *Command) setexCmd(w *resp.Writer, st *store.Store) error {
+	if len(c.Args) != 3 {
+		return badArgErr(w, "setex")
+	}
+	if !checkInt(c.Args[1]) {
+		return w.WriteError("ERR value is not an integer or out of range")
+	}
+	seconds, err := strconv.ParseInt(c.Args[1], 10, 64)
+	if err != nil {
+		return w.WriteError("ERR value is not an integer or out of range")
+	}
+	if seconds <= 0 {
+		return w.WriteError("ERR invalid expire time in 'setex' command")
+	}
+	if seconds > math.MaxInt64/1000 {
+		return w.WriteError("ERR value is not an integer or out of range")
+	}
+	st.SetWithExpire(c.Args[0], c.Args[2], seconds*1000)
+	return w.WriteString("OK")
 }

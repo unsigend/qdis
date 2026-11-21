@@ -66,9 +66,15 @@ var cmdtable = map[string]func(*Command, *resp.Writer, *store.Store) error{
 	"DBSIZE":  (*Command).dbsizeCmd,
 	"FLUSHDB": (*Command).flushdbCmd,
 	"KEYS":    (*Command).keysCmd,
+	"EXPIRE":  (*Command).expireCmd,
+	"PEXPIRE": (*Command).pexpireCmd,
+	"TTL":     (*Command).ttlCmd,
+	"PTTL":    (*Command).pttlCmd,
+	"PERSIST": (*Command).persistCmd,
 
 	// string commands
 	"SET":    (*Command).setCmd,
+	"SETEX":  (*Command).setexCmd,
 	"GET":    (*Command).getCmd,
 	"INCR":   (*Command).incrCmd,
 	"INCRBY": (*Command).incrbyCmd,
@@ -87,6 +93,19 @@ func (c *Command) RunCommand(w *resp.Writer, store *store.Store) error {
 }
 
 // badArgErr writes an error message for wrong number of arguments.
-func (c *Command) badArgErr(w *resp.Writer, cmd string) error {
+func badArgErr(w *resp.Writer, cmd string) error {
 	return w.WriteError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", cmd))
+}
+
+// checkInt checks if a value is a valid integer.
+// Returns: true if the value is a valid integer, false otherwise.
+func checkInt(value string) bool {
+	// check if the value is a valid integer
+	// +8, 08, -08, 008, etc. are invalid
+	if strings.HasPrefix(value, "+") ||
+		(len(value) > 1 && value[0] == '0') ||
+		(len(value) > 1 && value[0] == '-' && value[1] == '0') {
+		return false
+	}
+	return true
 }
