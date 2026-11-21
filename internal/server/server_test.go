@@ -5,6 +5,7 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net"
 	"testing"
@@ -15,6 +16,8 @@ import (
 
 func TestServePipeline(t *testing.T) {
 	c1, c2 := net.Pipe()
+	jobs := make(chan job, maxJobs)
+	st := store.NewStore()
 	t.Cleanup(func() {
 		if err := c1.Close(); err != nil {
 			t.Errorf("close c1: %v", err)
@@ -22,7 +25,9 @@ func TestServePipeline(t *testing.T) {
 		if err := c2.Close(); err != nil {
 			t.Errorf("close c2: %v", err)
 		}
+		close(jobs)
 	})
+	go run(jobs, st)
 	if err := c1.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +36,7 @@ func TestServePipeline(t *testing.T) {
 	}
 
 	go func() {
-		if err := serve(c2, store.NewStore()); err != nil {
+		if err := serve(context.Background(), c2, jobs); err != nil {
 			return
 		}
 	}()

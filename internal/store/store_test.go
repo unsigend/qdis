@@ -6,8 +6,6 @@ package store
 
 import (
 	"errors"
-	"strconv"
-	"sync"
 	"testing"
 	"time"
 )
@@ -75,30 +73,6 @@ func TestStoreGetSetDelete(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestStoreConcurrent(_ *testing.T) {
-	s := NewStore()
-	const goroutines = 8
-	const iters = 200
-	var wg sync.WaitGroup
-	wg.Add(goroutines)
-	for g := 0; g < goroutines; g++ {
-		go func(id int) {
-			defer wg.Done()
-			key := strconv.Itoa(id % 4)
-			val := strconv.Itoa(id)
-			for i := 0; i < iters; i++ {
-				s.Set(key, val)
-				_, err := s.Get(key)
-				if err != nil && !errors.Is(err, ErrKeyNotFound) {
-					return
-				}
-				s.Delete(key)
-			}
-		}(g)
-	}
-	wg.Wait()
 }
 
 func TestStoreExpireGet(t *testing.T) {

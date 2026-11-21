@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -39,7 +38,6 @@ type Item struct {
 // Store represents the key-value store.
 type Store struct {
 	db  map[string]*Item
-	mu  sync.Mutex       // removed when executer is implemented
 	now func() time.Time // testing injection only
 }
 
@@ -47,7 +45,6 @@ type Store struct {
 func NewStore() *Store {
 	return &Store{
 		db: make(map[string]*Item),
-		mu: sync.Mutex{},
 		now: func() time.Time {
 			return time.Now()
 		},
@@ -55,7 +52,6 @@ func NewStore() *Store {
 }
 
 // getItem gets an item from the store. Deletes the item if it has expired.
-// Lock must be held by the caller.
 // Returns: The item and a boolean indicating if the key exists.
 func (s *Store) getItem(key string) (*Item, bool) {
 	item, ok := s.db[key]
@@ -71,8 +67,6 @@ func (s *Store) getItem(key string) (*Item, bool) {
 
 // Set sets a value in the store.
 func (s *Store) Set(key, value string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.db[key] = &Item{
 		val:      value,
 		expireAt: 0,
@@ -81,9 +75,6 @@ func (s *Store) Set(key, value string) {
 
 // SetWithExpire sets a value in the store with an expiration time in milliseconds.
 func (s *Store) SetWithExpire(key string, value string, ms int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	s.db[key] = &Item{
 		val:      value,
 		expireAt: s.now().Add(time.Duration(ms) * time.Millisecond).UnixMilli(),
@@ -96,8 +87,6 @@ func (s *Store) SetMany(keys []string, values []string) error {
 	if len(keys) != len(values) {
 		return ErrUnbalancedKV
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for i := range keys {
 		s.db[keys[i]] = &Item{
 			val:      values[i],
@@ -110,9 +99,6 @@ func (s *Store) SetMany(keys []string, values []string) error {
 // SetExpire sets the expiration time of a key in milliseconds.
 // Returns: 1 if the key exists 0 otherwise.
 func (s *Store) SetExpire(key string, ms int64) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	item, ok := s.getItem(key)
 	if !ok {
 		return 0
@@ -128,8 +114,6 @@ func (s *Store) SetExpire(key string, ms int64) int {
 // GetExpire returns the time to live of a key in milliseconds.
 // Returns: -2 key missing, -1 key exists but no ttl, otherwise the time to live in milliseconds.
 func (s *Store) GetExpire(key string) int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now().UnixMilli()
 	item, ok := s.db[key]
 	if !ok {
@@ -148,8 +132,6 @@ func (s *Store) GetExpire(key string) int64 {
 // ClearExpire clears the expiration time of a key.
 // Returns: 1 if the key exists and has an expiration time, 0 otherwise.
 func (s *Store) ClearExpire(key string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	item, ok := s.getItem(key)
 	if !ok {
 		return 0
@@ -163,8 +145,6 @@ func (s *Store) ClearExpire(key string) int {
 
 // Get gets a value from the store.
 func (s *Store) Get(key string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	item, ok := s.getItem(key)
 	if !ok {
 		return "", ErrKeyNotFound
@@ -175,8 +155,6 @@ func (s *Store) Get(key string) (string, error) {
 // GetMany gets multiple values from the store.
 // Returns: A slice of values and a slice of booleans indicating if the key exists.
 func (s *Store) GetMany(keys ...string) ([]string, []bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	values := make([]string, 0, len(keys))
 	exists := make([]bool, 0, len(keys))
 
@@ -195,16 +173,12 @@ func (s *Store) GetMany(keys ...string) ([]string, []bool) {
 
 // Delete deletes a key from the store.
 func (s *Store) Delete(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.db, key)
 }
 
 // DeleteMany deletes multiple keys from the store.
 // It returns the number of keys deleted.
 func (s *Store) DeleteMany(keys ...string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := 0
 	for _, key := range keys {
 		if _, ok := s.getItem(key); ok {
@@ -218,8 +192,6 @@ func (s *Store) DeleteMany(keys ...string) int {
 // Exists checks if multiple keys exist in the store.
 // It returns the number of keys that exist.
 func (s *Store) Exists(keys ...string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := 0
 	for _, key := range keys {
 		if _, ok := s.getItem(key); ok {
@@ -231,8 +203,6 @@ func (s *Store) Exists(keys ...string) int {
 
 // Size returns the number of keys in the store.
 func (s *Store) Size() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := 0
 	for key := range s.db {
 		if _, ok := s.getItem(key); ok {
@@ -244,8 +214,6 @@ func (s *Store) Size() int {
 
 // Drop drops the store.
 func (s *Store) Drop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.db = make(map[string]*Item)
 }
 
@@ -254,8 +222,6 @@ func (s *Store) Drop() {
 // Returns: Array of keys that match the pattern.
 // Error: ErrInvalidPattern if the pattern is invalid.
 func (s *Store) Keys(pattern string) ([]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	// normalize the pattern to a regex pattern
 	var out strings.Builder
 	out.WriteString("^")
@@ -304,9 +270,6 @@ func (s *Store) Keys(pattern string) ([]string, error) {
 // Returns: The new value of the key.
 // Error: ErrNotInt if the value is not an integer.
 func (s *Store) Incr(key string, delta int64) (int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	item, ok := s.getItem(key)
 	if !ok {
 		item = &Item{
@@ -349,8 +312,6 @@ func (s *Store) Incr(key string, delta int64) (int64, error) {
 // If the key does not exist, it is set to the value.
 // Returns: The new length of the value.
 func (s *Store) Append(key, value string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	item, ok := s.getItem(key)
 	if !ok {
 		s.db[key] = &Item{
