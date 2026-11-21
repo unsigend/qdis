@@ -6,6 +6,7 @@ package store
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -123,5 +124,24 @@ func TestStoreExpireGet(t *testing.T) {
 				t.Fatalf("Exists = %d, want 1", s.Exists("k"))
 			}
 		})
+	}
+}
+
+func TestExpireCycle(t *testing.T) {
+	frozen := time.UnixMilli(1_000_000)
+	s := NewStore()
+	s.now = func() time.Time { return frozen }
+	const n = 40
+	for i := 0; i < n; i++ {
+		k := strconv.Itoa(i)
+		s.Set(k, "v")
+		s.db[k].expireAt = frozen.UnixMilli() - 1
+	}
+	deleted := s.ExpireCycle()
+	if deleted != expireCycleCount {
+		t.Fatalf("deleted = %d, want %d", deleted, expireCycleCount)
+	}
+	if len(s.db) != n-expireCycleCount {
+		t.Fatalf("len(db) = %d, want %d", len(s.db), n-expireCycleCount)
 	}
 }

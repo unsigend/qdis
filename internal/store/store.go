@@ -29,6 +29,8 @@ var ErrOverflow = errors.New("integer overflow")
 // ErrUnbalancedKV is returned when the number of keys and values is not equal.
 var ErrUnbalancedKV = errors.New("unbalanced key-value pairs")
 
+const expireCycleCount = 20 // number of keys to check per cycle
+
 // Item is a key-value pair with an expiration time.
 type Item struct {
 	val      string
@@ -141,6 +143,28 @@ func (s *Store) ClearExpire(key string) int {
 	}
 	item.expireAt = 0
 	return 1
+}
+
+// ExpireCycle checks for expired keys and deletes them.
+// Returns: The number of keys deleted.
+func (s *Store) ExpireCycle() int {
+	maxcount := min(len(s.db), expireCycleCount)
+
+	n := 0       // checked count
+	deleted := 0 // deleted count
+
+	for key := range s.db {
+		if n >= maxcount {
+			break
+		}
+		item, ok := s.db[key]
+		if ok && item.expireAt != 0 && item.expireAt <= s.now().UnixMilli() {
+			delete(s.db, key)
+			deleted++
+		}
+		n++
+	}
+	return deleted
 }
 
 // Get gets a value from the store.

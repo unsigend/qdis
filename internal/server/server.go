@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"sync"
+	"time"
 
 	"github.com/unsigend/qdis/internal/cmds"
 	"github.com/unsigend/qdis/internal/resp"
@@ -30,31 +32,41 @@ const maxJobs = 64
 // each command, and sends the result on job.reply. The send on reply is the
 // happens-before that publishes the write to the waiting producer.
 
+const (
+	jobCmd = iota
+	jobExpire
+)
+
 // job is one command for the executor.
 type job struct {
 	cmd   *cmds.Command
 	reply chan error
 	w     *resp.Writer
+	kind  int
 }
 
 // Server is the qdis server.
 type Server struct {
-	addr   string
-	store  *store.Store
-	jobs   chan job        // many serve goroutines send, one run goroutine receives
-	ctx    context.Context // context for the server
-	cancel context.CancelFunc
+	addr     string
+	store    *store.Store
+	jobs     chan job        // many serve goroutines send, one run goroutine receives
+	ctx      context.Context // context for the server
+	cancel   context.CancelFunc
+	listener net.Listener
+	mu       sync.Mutex // protects listener
 }
 
 // NewServer creates a new server.
 func NewServer(addr string, store *store.Store) *Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
-		addr:   addr,
-		store:  store,
-		jobs:   make(chan job, maxJobs),
-		ctx:    ctx,
-		cancel: cancel,
+		addr:     addr,
+		store:    store,
+		jobs:     make(chan job, maxJobs),
+		ctx:      ctx,
+		cancel:   cancel,
+		listener: nil,
+		mu:       sync.Mutex{},
 	}
 }
 
@@ -82,15 +94,15 @@ func serve(ctx context.Context, conn net.Conn, jobs chan job) error {
 			return err
 		}
 
-		job := job{cmd: cmd, reply: make(chan error, 1), w: w}
+		j := job{cmd: cmd, reply: make(chan error, 1), w: w, kind: jobCmd}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case jobs <- job:
+		case jobs <- j:
 		}
 
 		select {
-		case reply := <-job.reply:
+		case reply := <-j.reply:
 			if reply != nil {
 				if errors.Is(reply, cmds.ErrInvalidCommand) {
 					errstr := fmt.Sprintf("ERR unknown command '%s'", cmd.Name)
@@ -116,13 +128,42 @@ func serve(ctx context.Context, conn net.Conn, jobs chan job) error {
 }
 
 // run runs the commands in the job queue.
-func run(jobs chan job, store *store.Store) {
-	for job := range jobs {
-		if err := job.cmd.RunCommand(job.w, store); err != nil {
-			job.reply <- err
-			continue
+func run(ctx context.Context, jobs chan job, store *store.Store) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case j := <-jobs:
+			switch j.kind {
+			case jobCmd: // run the command
+				if err := j.cmd.RunCommand(j.w, store); err != nil {
+					j.reply <- err
+					continue
+				}
+				j.reply <- nil
+			case jobExpire: // do the expire cycle
+				store.ExpireCycle()
+			}
 		}
-		job.reply <- nil
+	}
+}
+
+// expire runs the expire cycle every 200 microseconds.
+func expire(ctx context.Context, jobs chan job) {
+	ticker := time.NewTicker(time.Millisecond * 200)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			select {
+			case <-ctx.Done():
+				return
+			case jobs <- job{kind: jobExpire}:
+			}
+		}
 	}
 }
 
@@ -134,19 +175,23 @@ func (s *Server) ListenAndServe() error {
 		return err
 	}
 
-	defer func() {
-		if err := listener.Close(); err != nil {
-			log.Printf("failed to close listener: %v", err)
-		}
-	}()
+	s.mu.Lock()
+	s.listener = listener
+	s.mu.Unlock()
 
 	// One executor per server.
-	go run(s.jobs, s.store)
+	go run(s.ctx, s.jobs, s.store)
+
+	// One expire goroutine.
+	go expire(s.ctx, s.jobs)
 
 	// Accept connections loop, one goroutine per-connection.
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			if s.ctx.Err() != nil {
+				return nil
+			}
 			return err
 		}
 		go func() {
@@ -156,4 +201,18 @@ func (s *Server) ListenAndServe() error {
 		}()
 
 	}
+}
+
+// Close closes the server.
+func (s *Server) Close() error {
+	s.cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listener != nil {
+		if err := s.listener.Close(); err != nil {
+			return err
+		}
+		s.listener = nil
+	}
+	return nil
 }

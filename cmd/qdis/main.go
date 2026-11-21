@@ -27,4 +27,7 @@ func main() {
 	if err := s.ListenAndServe(); err != nil {
 		log.Fatalf("failed to listen and serve: %v", err)
 	}
+	if err := s.Close(); err != nil {
+		log.Fatalf("failed to close server: %v", err)
+	}
 }
