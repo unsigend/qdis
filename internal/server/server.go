@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 
+	"github.com/unsigend/qdis/internal/cmds"
 	"github.com/unsigend/qdis/internal/resp"
 	"github.com/unsigend/qdis/internal/store"
 )
@@ -46,18 +47,18 @@ func serve(conn net.Conn, store *store.Store) error {
 			return err
 		}
 
-		command, err := NewCommandRaw(cmd)
+		command, err := cmds.NewCommandRaw(cmd)
 		if err != nil {
 			return err
 		}
 
 		if err := command.RunCommand(w, store); err != nil {
-			if errors.Is(err, ErrInvalidCommand) { // unknown command
+			if errors.Is(err, cmds.ErrInvalidCommand) { // unknown command
 				errstr := fmt.Sprintf("ERR unknown command '%s'", command.Name)
 				if werr := w.WriteError(errstr); werr != nil {
 					return werr
 				}
-			} else if errors.Is(err, ErrQuit) { // quit command
+			} else if errors.Is(err, cmds.ErrQuit) { // quit command
 				if ferr := w.Flush(); ferr != nil {
 					return ferr
 				}
