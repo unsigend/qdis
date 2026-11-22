@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/unsigend/qdis/internal/deque"
+	"github.com/unsigend/qdis/internal/hash"
 )
 
 // ErrKeyNotFound is returned when a key is not found.
@@ -376,7 +377,7 @@ func (s *Store) Append(key, value string) (int, error) {
 
 	item.val = val + value
 
-	return len(item.val.(string)), nil
+	return len(val) + len(value), nil
 }
 
 // Type returns the type of a key.
@@ -392,6 +393,8 @@ func (s *Store) Type(key string) string {
 		return "string"
 	case *deque.Deque:
 		return "list"
+	case *hash.Hash:
+		return "hash"
 	}
 
 	panic("unreachable")
@@ -520,4 +523,117 @@ func (s *Store) ListRange(key string, start, stop int) ([]string, error) {
 	}
 
 	return values, nil
+}
+
+// getHash gets the hash stored at key.
+func (s *Store) getHash(key string) (*hash.Hash, error) {
+	item, found := s.getItem(key)
+	if !found {
+		return nil, ErrKeyNotFound
+	}
+	val, ok := item.val.(*hash.Hash)
+	if !ok {
+		return nil, ErrWrongType
+	}
+	return val, nil
+}
+
+// HashSet sets a key-value pair in the hash table.
+// Returns: The number of key-value pairs added.
+func (s *Store) HashSet(key string, pairs ...string) (int, error) {
+	if len(pairs)%2 != 0 {
+		return 0, ErrUnbalancedKV
+	}
+
+	item, found := s.getItem(key)
+	if !found {
+		item = &Item{
+			val:      hash.New(),
+			expireAt: 0,
+		}
+		s.db[key] = item
+	}
+	val, ok := item.val.(*hash.Hash)
+	if !ok {
+		return 0, ErrWrongType
+	}
+	hash := val
+
+	keys := make([]string, 0, len(pairs)/2)
+	values := make([]string, 0, len(pairs)/2)
+
+	for i := 0; i < len(pairs); i += 2 {
+		keys = append(keys, pairs[i])
+		values = append(values, pairs[i+1])
+	}
+	added, err := hash.SetMany(keys, values)
+	if err != nil {
+		return 0, err
+	}
+	return added, nil
+}
+
+// HashGet gets a value from the hash table.
+// Returns: The value and an error if the key is not found or the type is not a hash.
+func (s *Store) HashGet(key string, field string) (string, error) {
+	hash, err := s.getHash(key)
+	if err != nil {
+		return "", err
+	}
+	value, ok := hash.Get(field)
+	if !ok {
+		return "", ErrKeyNotFound
+	}
+	return value, nil
+}
+
+// HashDelete deletes one or more fields from the hash table.
+// Returns: The number of fields deleted.
+func (s *Store) HashDelete(key string, fields ...string) (int, error) {
+	hash, err := s.getHash(key)
+	if err != nil {
+		if errors.Is(err, ErrKeyNotFound) {
+			return 0, nil
+		}
+		return 0, err
+	}
+
+	deleted := 0
+	for _, field := range fields {
+		if _, ok := hash.Get(field); ok {
+			deleted++
+			hash.Delete(field)
+		}
+	}
+	if hash.Size() == 0 {
+		delete(s.db, key)
+	}
+	return deleted, nil
+}
+
+// HashGetAll gets all key-value pairs from the hash table.
+// Returns: A slice of key-value pairs.
+func (s *Store) HashGetAll(key string) ([]string, error) {
+	hash, err := s.getHash(key)
+	if err != nil {
+		if errors.Is(err, ErrKeyNotFound) {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+
+	return hash.Items(), nil
+}
+
+// HashLen returns the number of key-value pairs in the hash table.
+// Returns: The number of key-value pairs.
+func (s *Store) HashLen(key string) (int, error) {
+	hash, err := s.getHash(key)
+	if err != nil {
+		if errors.Is(err, ErrKeyNotFound) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	return hash.Size(), nil
 }

@@ -104,28 +104,33 @@ func TestListenAndServeClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	if err := c.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+	err = c.SetDeadline(time.Now().Add(2 * time.Second))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Write([]byte("*1\r\n$4\r\nPING\r\n")); err != nil {
+	_, err = c.Write([]byte("*1\r\n$4\r\nPING\r\n"))
+	if err != nil {
 		t.Fatalf("write PING: %v", err)
 	}
 	got := make([]byte, 7)
-	if _, err := io.ReadFull(c, got); err != nil {
+	_, err = io.ReadFull(c, got)
+	if err != nil {
 		t.Fatalf("read PONG: %v", err)
 	}
 	if string(got) != "+PONG\r\n" {
 		t.Fatalf("got %q, want +PONG", got)
 	}
-	if err := c.Close(); err != nil {
+	err = c.Close()
+	if err != nil {
 		t.Fatalf("close client: %v", err)
 	}
 
-	if err := s.Close(); err != nil {
+	err = s.Close()
+	if err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	select {
-	case err := <-serveErr:
+	case err = <-serveErr:
 		if err != nil {
 			t.Fatalf("ListenAndServe: %v", err)
 		}
@@ -135,7 +140,9 @@ func TestListenAndServeClose(t *testing.T) {
 
 	c2, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
 	if err == nil {
-		_ = c2.Close()
+		if cerr := c2.Close(); cerr != nil {
+			t.Errorf("close c2: %v", cerr)
+		}
 		t.Fatal("port still accepting")
 	}
 

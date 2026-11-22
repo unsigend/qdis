@@ -147,19 +147,23 @@ func TestExpireCycle(t *testing.T) {
 }
 
 func TestTypeAndWrongType(t *testing.T) {
+	const (
+		typeNone   = "none"
+		typeString = "string"
+	)
 	s := NewStore()
-	if got := s.Type("k"); got != "none" {
-		t.Fatalf("missing Type = %q, want none", got)
+	if got := s.Type("k"); got != typeNone {
+		t.Fatalf("missing Type = %q, want %s", got, typeNone)
 	}
 	s.Set("k", "v")
-	if got := s.Type("k"); got != "string" {
-		t.Fatalf("string Type = %q, want string", got)
+	if got := s.Type("k"); got != typeString {
+		t.Fatalf("string Type = %q, want %s", got, typeString)
 	}
 	if _, err := s.ListPush("k", OrderLeft, "x"); !errors.Is(err, ErrWrongType) {
 		t.Fatalf("ListPush after SET err = %v, want ErrWrongType", err)
 	}
-	if got := s.Type("k"); got != "string" {
-		t.Fatalf("Type after failed ListPush = %q, want string", got)
+	if got := s.Type("k"); got != typeString {
+		t.Fatalf("Type after failed ListPush = %q, want %s", got, typeString)
 	}
 	s.db["k"].val = 1
 	if _, err := s.Get("k"); !errors.Is(err, ErrWrongType) {

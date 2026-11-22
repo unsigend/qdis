@@ -53,7 +53,7 @@ Return: integer, number of existing keys among the arguments.
 
 **`TYPE`** `key`  
 Return the type of the value stored at key.  
-Return: simple string `string`, `list`, or `none` if the key does not exist.
+Return: simple string `string`, `list`, `hash`, or `none` if the key does not exist.
 
 **`DBSIZE`**  
 Return: integer, number of keys in the current database.
@@ -122,8 +122,6 @@ Return: array of bulk strings; Nil for keys that do not exist.
 
 ### List
 
-Wrong-type keys return `WRONGTYPE Operation against a key holding the wrong kind of value`.
-
 **`LPUSH`** `key element [element ...]`  
 Insert elements at the head of the list. Missing key is created.  
 Return: integer, the length of the list after the push.
@@ -145,7 +143,28 @@ Return: integer, the length of the list, or `0` if the key does not exist.
 
 **`LRANGE`** `key start stop`  
 Return the specified range of elements (inclusive). Indexes are 0-based; negatives count from the end (`-1` is the last element). Out-of-range indexes are clamped.  
-Return: array of bulk strings, empty array if the key does not exist or the range is empty.
+Return: array of bulk strings; empty array if the key does not exist or the range is empty.
+
+### Hash
+
+**`HSET`** `key field value [field value ...]`  
+Set the given hash fields. Missing key is created.  
+Return: integer, number of fields that were **added** (not merely updated).
+
+**`HGET`** `key field`  
+Get the value of a hash field.  
+Return: bulk string, or Nil if the key or field does not exist.
+
+**`HDEL`** `key field [field ...]`  
+Remove the given hash fields. Missing fields are ignored.  
+Return: integer, number of fields that were removed.
+
+**`HLEN`** `key`  
+Return: integer, number of fields in the hash, or `0` if the key does not exist.
+
+**`HGETALL`** `key`  
+Return all fields and values of the hash as a flat field/value array. Order is undefined.  
+Return: array of bulk strings; empty array if the key does not exist.
 
 ## Contribution and Copyright
 

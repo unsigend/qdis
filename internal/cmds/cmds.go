@@ -89,6 +89,13 @@ var cmdtable = map[string]func(*Command, *resp.Writer, *store.Store) error{
 	"RPOP":   (*Command).rpopCmd,
 	"LLEN":   (*Command).llenCmd,
 	"LRANGE": (*Command).lrangeCmd,
+
+	// hash commands
+	"HSET":    (*Command).hsetCmd,
+	"HGET":    (*Command).hgetCmd,
+	"HDEL":    (*Command).hdelCmd,
+	"HLEN":    (*Command).hlenCmd,
+	"HGETALL": (*Command).hgetallCmd,
 }
 
 // RunCommand runs a command.
