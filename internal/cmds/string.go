@@ -30,6 +30,9 @@ func (c *Command) getCmd(w *resp.Writer, st *store.Store) error {
 	}
 	v, err := st.Get(c.Args[0])
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeErr(w)
+		}
 		return w.WriteBulk(nil)
 	}
 	return w.WriteBulk([]byte(v))
@@ -47,6 +50,9 @@ func (c *Command) incrCmd(w *resp.Writer, st *store.Store) error {
 		}
 		if errors.Is(err, store.ErrOverflow) {
 			return w.WriteError("ERR increment or decrement would overflow")
+		}
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeErr(w)
 		}
 		return err
 	}
@@ -75,6 +81,9 @@ func (c *Command) incrbyCmd(w *resp.Writer, st *store.Store) error {
 		if errors.Is(err, store.ErrOverflow) {
 			return w.WriteError("ERR increment or decrement would overflow")
 		}
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeErr(w)
+		}
 		return err
 	}
 	return w.WriteInt(n)
@@ -87,6 +96,9 @@ func (c *Command) appendCmd(w *resp.Writer, st *store.Store) error {
 	}
 	n, err := st.Append(c.Args[0], c.Args[1])
 	if err != nil {
+		if errors.Is(err, store.ErrWrongType) {
+			return wrongTypeErr(w)
+		}
 		return err
 	}
 	return w.WriteInt(int64(n))

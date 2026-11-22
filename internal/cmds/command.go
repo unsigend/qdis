@@ -97,6 +97,11 @@ func badArgErr(w *resp.Writer, cmd string) error {
 	return w.WriteError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", cmd))
 }
 
+// wrongTypeErr writes an error message for wrong type.
+func wrongTypeErr(w *resp.Writer) error {
+	return w.WriteError("WRONGTYPE Operation against a key holding the wrong kind of value")
+}
+
 // checkInt checks if a value is a valid integer.
 // Returns: true if the value is a valid integer, false otherwise.
 func checkInt(value string) bool {

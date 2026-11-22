@@ -145,3 +145,24 @@ func TestExpireCycle(t *testing.T) {
 		t.Fatalf("len(db) = %d, want %d", len(s.db), n-expireCycleCount)
 	}
 }
+
+func TestTypeAndWrongType(t *testing.T) {
+	s := NewStore()
+	if got := s.Type("k"); got != "none" {
+		t.Fatalf("missing Type = %q, want none", got)
+	}
+	s.Set("k", "v")
+	if got := s.Type("k"); got != "string" {
+		t.Fatalf("string Type = %q, want string", got)
+	}
+	s.db["k"].val = 1
+	if _, err := s.Get("k"); !errors.Is(err, ErrWrongType) {
+		t.Fatalf("Get err = %v, want ErrWrongType", err)
+	}
+	if _, err := s.Incr("k", 1); !errors.Is(err, ErrWrongType) {
+		t.Fatalf("Incr err = %v, want ErrWrongType", err)
+	}
+	if _, err := s.Append("k", "x"); !errors.Is(err, ErrWrongType) {
+		t.Fatalf("Append err = %v, want ErrWrongType", err)
+	}
+}

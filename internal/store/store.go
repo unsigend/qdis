@@ -29,11 +29,14 @@ var ErrOverflow = errors.New("integer overflow")
 // ErrUnbalancedKV is returned when the number of keys and values is not equal.
 var ErrUnbalancedKV = errors.New("unbalanced key-value pairs")
 
+// ErrWrongType is returned when the type of a value is not as expected.
+var ErrWrongType = errors.New("value is of wrong type")
+
 const expireCycleCount = 20 // number of keys to check per cycle
 
 // Item is a key-value pair with an expiration time.
 type Item struct {
-	val      string
+	val      interface{}
 	expireAt int64
 }
 
@@ -173,7 +176,13 @@ func (s *Store) Get(key string) (string, error) {
 	if !ok {
 		return "", ErrKeyNotFound
 	}
-	return item.val, nil
+
+	val, ok := item.val.(string)
+	if !ok {
+		return "", ErrWrongType
+	}
+
+	return val, nil
 }
 
 // GetMany gets multiple values from the store.
@@ -188,7 +197,13 @@ func (s *Store) GetMany(keys ...string) ([]string, []bool) {
 			values = append(values, "")
 			exists = append(exists, false)
 		} else {
-			values = append(values, item.val)
+			val, ok := item.val.(string)
+			if !ok {
+				values = append(values, "")
+				exists = append(exists, false)
+				continue
+			}
+			values = append(values, val)
 			exists = append(exists, true)
 		}
 	}
@@ -294,23 +309,28 @@ func (s *Store) Keys(pattern string) ([]string, error) {
 // Returns: The new value of the key.
 // Error: ErrNotInt if the value is not an integer.
 func (s *Store) Incr(key string, delta int64) (int64, error) {
-	item, ok := s.getItem(key)
-	if !ok {
+	item, found := s.getItem(key)
+	if !found {
 		item = &Item{
 			val:      "0",
 			expireAt: 0,
 		}
 	}
 
+	val, ok := item.val.(string)
+	if !ok {
+		return 0, ErrWrongType
+	}
+
 	// check if the value is a valid integer
 	// +8, 08, -08, 008, etc. are invalid
-	if strings.HasPrefix(item.val, "+") ||
-		(len(item.val) > 1 && item.val[0] == '0') ||
-		(len(item.val) > 1 && item.val[0] == '-' && item.val[1] == '0') {
+	if strings.HasPrefix(val, "+") ||
+		(len(val) > 1 && val[0] == '0') ||
+		(len(val) > 1 && val[0] == '-' && val[1] == '0') {
 		return 0, ErrNotInt
 	}
 
-	n, err := strconv.ParseInt(item.val, 10, 64)
+	n, err := strconv.ParseInt(val, 10, 64)
 
 	if err != nil {
 		return 0, ErrNotInt
@@ -326,7 +346,7 @@ func (s *Store) Incr(key string, delta int64) (int64, error) {
 
 	n += delta
 	item.val = strconv.FormatInt(n, 10)
-	if !ok {
+	if !found {
 		s.db[key] = item
 	}
 	return n, nil
@@ -336,15 +356,36 @@ func (s *Store) Incr(key string, delta int64) (int64, error) {
 // If the key does not exist, it is set to the value.
 // Returns: The new length of the value.
 func (s *Store) Append(key, value string) (int, error) {
-	item, ok := s.getItem(key)
-	if !ok {
+	item, found := s.getItem(key)
+	if !found {
 		s.db[key] = &Item{
 			val:      "",
 			expireAt: 0,
 		}
 		item = s.db[key]
 	}
-	item.val += value
+	val, ok := item.val.(string)
+	if !ok {
+		return 0, ErrWrongType
+	}
 
-	return len(item.val), nil
+	item.val = val + value
+
+	return len(item.val.(string)), nil
+}
+
+// Type returns the type of a key.
+// Returns: the type of the key or "none" if the key does not exist.
+func (s *Store) Type(key string) string {
+	item, found := s.getItem(key)
+	if !found {
+		return "none"
+	}
+
+	switch item.val.(type) {
+	case string:
+		return "string"
+	}
+
+	panic("unreachable")
 }

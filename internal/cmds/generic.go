@@ -36,11 +36,9 @@ func (c *Command) typeCmd(w *resp.Writer, st *store.Store) error {
 	if len(c.Args) != 1 {
 		return badArgErr(w, "type")
 	}
-	_, err := st.Get(c.Args[0])
-	if err != nil {
-		return w.WriteString("none")
-	}
-	return w.WriteString("string")
+	key := c.Args[0]
+	kind := st.Type(key)
+	return w.WriteString(kind)
 }
 
 // dbsizeCmd runs the DBSIZE command.
