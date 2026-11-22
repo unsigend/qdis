@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/unsigend/qdis/internal/deque"
 )
 
 // ErrKeyNotFound is returned when a key is not found.
@@ -31,6 +33,9 @@ var ErrUnbalancedKV = errors.New("unbalanced key-value pairs")
 
 // ErrWrongType is returned when the type of a value is not as expected.
 var ErrWrongType = errors.New("value is of wrong type")
+
+// ErrInvalidOrder is returned when the order is invalid.
+var ErrInvalidOrder = errors.New("invalid order")
 
 const expireCycleCount = 20 // number of keys to check per cycle
 
@@ -385,7 +390,134 @@ func (s *Store) Type(key string) string {
 	switch item.val.(type) {
 	case string:
 		return "string"
+	case *deque.Deque:
+		return "list"
 	}
 
 	panic("unreachable")
+}
+
+// Order is the order of the list.
+const (
+	OrderLeft = iota
+	OrderRight
+)
+
+// getList gets the list stored at key.
+func (s *Store) getList(key string) (*deque.Deque, error) {
+	item, found := s.getItem(key)
+	if !found {
+		return nil, ErrKeyNotFound
+	}
+	val, ok := item.val.(*deque.Deque)
+	if !ok {
+		return nil, ErrWrongType
+	}
+	return val, nil
+}
+
+// ListPush pushes one or more values to the list stored at key.
+// Returns: The new length of the list.
+func (s *Store) ListPush(key string, order int, values ...string) (int, error) {
+	if order != OrderLeft && order != OrderRight {
+		return 0, ErrInvalidOrder
+	}
+	item, found := s.getItem(key)
+	if !found {
+		item = &Item{
+			val:      deque.New(),
+			expireAt: 0,
+		}
+		s.db[key] = item
+	}
+	val, ok := item.val.(*deque.Deque)
+	if !ok {
+		return 0, ErrWrongType
+	}
+
+	for _, value := range values {
+		if order == OrderLeft {
+			val.PushFront(value)
+		} else {
+			val.PushBack(value)
+		}
+	}
+	return val.Size(), nil
+}
+
+// ListPop pops a value from the list stored at key.
+// Returns: The value popped and an error if the key is not found or the type is not a list.
+func (s *Store) ListPop(key string, order int) (string, error) {
+	if order != OrderLeft && order != OrderRight {
+		return "", ErrInvalidOrder
+	}
+
+	val, err := s.getList(key)
+	if err != nil {
+		return "", err
+	}
+
+	var value string
+
+	if order == OrderLeft {
+		value, err = val.PopFront()
+	} else {
+		value, err = val.PopBack()
+	}
+	if val.IsEmpty() {
+		delete(s.db, key)
+	}
+	return value, err
+}
+
+// ListLen returns the length of the list stored at key.
+func (s *Store) ListLen(key string) (int, error) {
+	list, err := s.getList(key)
+	if err != nil {
+		return 0, err
+	}
+	return list.Size(), nil
+}
+
+// ListRange returns the elements of the list stored at key.
+// 0 is the first element, -1 is the last element.
+func (s *Store) ListRange(key string, start, stop int) ([]string, error) {
+	list, err := s.getList(key)
+	if err != nil {
+		return nil, err
+	}
+
+	size := list.Size()
+	values := make([]string, 0)
+	if start < 0 {
+		start = size + start
+	}
+	if stop < 0 {
+		stop = size + stop
+	}
+	if start < 0 {
+		start = 0
+	}
+	if stop < 0 {
+		return values, nil
+	}
+	if start >= size {
+		return values, nil
+	}
+	if stop >= size {
+		stop = size - 1
+	}
+	if start > stop {
+		return values, nil
+	}
+
+	for i := start; i <= stop; i++ {
+		value, err := list.Index(i)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+
+	return values, nil
 }

@@ -88,17 +88,17 @@ func (c *Command) expireCmd(w *resp.Writer, st *store.Store) error {
 	}
 
 	if !checkInt(c.Args[1]) {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 
 	key := c.Args[0]
 	seconds, err := strconv.ParseInt(c.Args[1], 10, 64)
 	if err != nil {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 
 	if seconds > math.MaxInt64/1000 {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 
 	return w.WriteInt(int64(st.SetExpire(key, seconds*1000)))
@@ -111,12 +111,12 @@ func (c *Command) pexpireCmd(w *resp.Writer, st *store.Store) error {
 	}
 
 	if !checkInt(c.Args[1]) {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 	key := c.Args[0]
 	ms, err := strconv.ParseInt(c.Args[1], 10, 64)
 	if err != nil {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 
 	return w.WriteInt(int64(st.SetExpire(key, ms)))

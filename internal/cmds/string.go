@@ -46,7 +46,7 @@ func (c *Command) incrCmd(w *resp.Writer, st *store.Store) error {
 	n, err := st.Incr(c.Args[0], 1)
 	if err != nil {
 		if errors.Is(err, store.ErrNotInt) {
-			return w.WriteError("ERR value is not an integer or out of range")
+			return badIntErr(w)
 		}
 		if errors.Is(err, store.ErrOverflow) {
 			return w.WriteError("ERR increment or decrement would overflow")
@@ -66,17 +66,17 @@ func (c *Command) incrbyCmd(w *resp.Writer, st *store.Store) error {
 	}
 
 	if !checkInt(c.Args[1]) {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 
 	delta, err := strconv.ParseInt(c.Args[1], 10, 64)
 	if err != nil {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 	n, err := st.Incr(c.Args[0], delta)
 	if err != nil {
 		if errors.Is(err, store.ErrNotInt) {
-			return w.WriteError("ERR value is not an integer or out of range")
+			return badIntErr(w)
 		}
 		if errors.Is(err, store.ErrOverflow) {
 			return w.WriteError("ERR increment or decrement would overflow")
@@ -161,17 +161,17 @@ func (c *Command) setexCmd(w *resp.Writer, st *store.Store) error {
 		return badArgErr(w, "setex")
 	}
 	if !checkInt(c.Args[1]) {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 	seconds, err := strconv.ParseInt(c.Args[1], 10, 64)
 	if err != nil {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 	if seconds <= 0 {
 		return w.WriteError("ERR invalid expire time in 'setex' command")
 	}
 	if seconds > math.MaxInt64/1000 {
-		return w.WriteError("ERR value is not an integer or out of range")
+		return badIntErr(w)
 	}
 	st.SetWithExpire(c.Args[0], c.Args[2], seconds*1000)
 	return w.WriteString("OK")

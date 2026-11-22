@@ -155,6 +155,12 @@ func TestTypeAndWrongType(t *testing.T) {
 	if got := s.Type("k"); got != "string" {
 		t.Fatalf("string Type = %q, want string", got)
 	}
+	if _, err := s.ListPush("k", OrderLeft, "x"); !errors.Is(err, ErrWrongType) {
+		t.Fatalf("ListPush after SET err = %v, want ErrWrongType", err)
+	}
+	if got := s.Type("k"); got != "string" {
+		t.Fatalf("Type after failed ListPush = %q, want string", got)
+	}
 	s.db["k"].val = 1
 	if _, err := s.Get("k"); !errors.Is(err, ErrWrongType) {
 		t.Fatalf("Get err = %v, want ErrWrongType", err)

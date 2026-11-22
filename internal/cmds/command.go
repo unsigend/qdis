@@ -81,6 +81,14 @@ var cmdtable = map[string]func(*Command, *resp.Writer, *store.Store) error{
 	"APPEND": (*Command).appendCmd,
 	"MSET":   (*Command).msetCmd,
 	"MGET":   (*Command).mgetCmd,
+
+	// list commands
+	"LPUSH":  (*Command).lpushCmd,
+	"RPUSH":  (*Command).rpushCmd,
+	"LPOP":   (*Command).lpopCmd,
+	"RPOP":   (*Command).rpopCmd,
+	"LLEN":   (*Command).llenCmd,
+	"LRANGE": (*Command).lrangeCmd,
 }
 
 // RunCommand runs a command.
@@ -100,6 +108,11 @@ func badArgErr(w *resp.Writer, cmd string) error {
 // wrongTypeErr writes an error message for wrong type.
 func wrongTypeErr(w *resp.Writer) error {
 	return w.WriteError("WRONGTYPE Operation against a key holding the wrong kind of value")
+}
+
+// badIntErr writes an error message for wrong integer.
+func badIntErr(w *resp.Writer) error {
+	return w.WriteError("ERR value is not an integer or out of range")
 }
 
 // checkInt checks if a value is a valid integer.

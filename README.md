@@ -53,7 +53,7 @@ Return: integer, number of existing keys among the arguments.
 
 **`TYPE`** `key`  
 Return the type of the value stored at key.  
-Return: simple string `string`, or `none` if the key does not exist.
+Return: simple string `string`, `list`, or `none` if the key does not exist.
 
 **`DBSIZE`**  
 Return: integer, number of keys in the current database.
@@ -120,7 +120,32 @@ Return: simple string `OK`.
 Get the values of all given keys.  
 Return: array of bulk strings; Nil for keys that do not exist.
 
+### List
 
+Wrong-type keys return `WRONGTYPE Operation against a key holding the wrong kind of value`.
+
+**`LPUSH`** `key element [element ...]`  
+Insert elements at the head of the list. Missing key is created.  
+Return: integer, the length of the list after the push.
+
+**`RPUSH`** `key element [element ...]`  
+Insert elements at the tail of the list. Missing key is created.  
+Return: integer, the length of the list after the push.
+
+**`LPOP`** `key`  
+Remove and return the first element.  
+Return: bulk string, or Nil if the key does not exist.
+
+**`RPOP`** `key`  
+Remove and return the last element.  
+Return: bulk string, or Nil if the key does not exist.
+
+**`LLEN`** `key`  
+Return: integer, the length of the list, or `0` if the key does not exist.
+
+**`LRANGE`** `key start stop`  
+Return the specified range of elements (inclusive). Indexes are 0-based; negatives count from the end (`-1` is the last element). Out-of-range indexes are clamped.  
+Return: array of bulk strings, empty array if the key does not exist or the range is empty.
 
 ## Contribution and Copyright
 
