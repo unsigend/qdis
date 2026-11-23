@@ -6,18 +6,6 @@ package store
 
 import "github.com/unsigend/qdis/internal/hash"
 
-func (s *Store) getHash(key string) (*hash.Hash, error) {
-	item, found := s.getItem(key)
-	if !found {
-		return nil, ErrKeyNotFound
-	}
-	val, ok := item.val.(*hash.Hash)
-	if !ok {
-		return nil, ErrWrongType
-	}
-	return val, nil
-}
-
 // HashSet sets field/value pairs on the hash at key. Missing keys are created.
 // pairs must be field, value, field, value, …. It returns the number of fields
 // added (not updated), ErrUnbalancedKV, or ErrWrongType.
@@ -55,7 +43,7 @@ func (s *Store) HashSet(key string, pairs ...string) (int, error) {
 // HashGet returns the value of field in the hash at key.
 // It returns ErrKeyNotFound (missing key or field) or ErrWrongType.
 func (s *Store) HashGet(key string, field string) (string, error) {
-	h, err := s.getHash(key)
+	h, err := getItemAs[*hash.Hash](s, key)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +57,7 @@ func (s *Store) HashGet(key string, field string) (string, error) {
 // HashDelete removes fields from the hash at key and returns how many existed.
 // It returns ErrKeyNotFound or ErrWrongType. An empty hash key is deleted.
 func (s *Store) HashDelete(key string, fields ...string) (int, error) {
-	h, err := s.getHash(key)
+	h, err := getItemAs[*hash.Hash](s, key)
 	if err != nil {
 		return 0, err
 	}
@@ -90,7 +78,7 @@ func (s *Store) HashDelete(key string, fields ...string) (int, error) {
 // HashGetAll returns a flat field/value slice for the hash at key.
 // It returns ErrKeyNotFound or ErrWrongType.
 func (s *Store) HashGetAll(key string) ([]string, error) {
-	h, err := s.getHash(key)
+	h, err := getItemAs[*hash.Hash](s, key)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +88,7 @@ func (s *Store) HashGetAll(key string) ([]string, error) {
 // HashLen returns the number of fields in the hash at key.
 // It returns ErrKeyNotFound or ErrWrongType.
 func (s *Store) HashLen(key string) (int, error) {
-	h, err := s.getHash(key)
+	h, err := getItemAs[*hash.Hash](s, key)
 	if err != nil {
 		return 0, err
 	}

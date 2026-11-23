@@ -11,6 +11,7 @@ import (
 
 	"github.com/unsigend/qdis/internal/deque"
 	"github.com/unsigend/qdis/internal/hash"
+	"github.com/unsigend/qdis/internal/set"
 )
 
 // Type returns the Redis type name of key, or "none" if it does not exist.
@@ -26,6 +27,8 @@ func (s *Store) Type(key string) string {
 		return "list"
 	case *hash.Hash:
 		return "hash"
+	case *set.Set:
+		return "set"
 	}
 	panic("unreachable")
 }

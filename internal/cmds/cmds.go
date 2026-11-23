@@ -96,6 +96,13 @@ var cmdtable = map[string]func(*Command, *resp.Writer, *store.Store) error{
 	"HDEL":    (*Command).hdelCmd,
 	"HLEN":    (*Command).hlenCmd,
 	"HGETALL": (*Command).hgetallCmd,
+
+	// set commands
+	"SADD":      (*Command).saddCmd,
+	"SREM":      (*Command).sremCmd,
+	"SISMEMBER": (*Command).sismemberCmd,
+	"SCARD":     (*Command).scardCmd,
+	"SMEMBERS":  (*Command).smembersCmd,
 }
 
 // RunCommand dispatches c to the matching handler.

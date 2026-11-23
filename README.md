@@ -30,6 +30,19 @@ Build output goes to `build/`.
 
 Syntax matches Redis. Only listed forms are implemented.
 
+Unless noted, operating on a key that holds the wrong type returns:
+
+`WRONGTYPE Operation against a key holding the wrong kind of value`
+
+| Group | Commands |
+| --- | --- |
+| [Connection](#connection) | `PING` `ECHO` `QUIT` |
+| [Generic](#generic) | `DEL` `EXISTS` `TYPE` `DBSIZE` `FLUSHDB` `KEYS` `EXPIRE` `PEXPIRE` `TTL` `PTTL` `PERSIST` |
+| [String](#string) | `SET` `SETEX` `GET` `INCR` `INCRBY` `APPEND` `MSET` `MGET` |
+| [List](#list) | `LPUSH` `RPUSH` `LPOP` `RPOP` `LLEN` `LRANGE` |
+| [Hash](#hash) | `HSET` `HGET` `HDEL` `HLEN` `HGETALL` |
+| [Set](#set) | `SADD` `SREM` `SISMEMBER` `SCARD` `SMEMBERS` |
+
 ### Connection
 
 **`PING`** `[message]`  
@@ -53,7 +66,7 @@ Return: integer, number of existing keys among the arguments.
 
 **`TYPE`** `key`  
 Return the type of the value stored at key.  
-Return: simple string `string`, `list`, `hash`, or `none` if the key does not exist.
+Return: simple string `string`, `list`, `hash`, `set`, or `none` if the key does not exist.
 
 **`DBSIZE`**  
 Return: integer, number of keys in the current database.
@@ -164,6 +177,27 @@ Return: integer, number of fields in the hash, or `0` if the key does not exist.
 
 **`HGETALL`** `key`  
 Return all fields and values of the hash as a flat field/value array. Order is undefined.  
+Return: array of bulk strings; empty array if the key does not exist.
+
+### Set
+
+**`SADD`** `key member [member ...]`  
+Add members to the set at key. Missing key is created. Members already present are ignored.  
+Return: integer, number of members that were **newly added**.
+
+**`SREM`** `key member [member ...]`  
+Remove members from the set. Missing key or unknown members are ignored. An empty set key is deleted.  
+Return: integer, number of members that were removed.
+
+**`SISMEMBER`** `key member`  
+Test set membership.  
+Return: integer `1` if member is in the set, `0` if the key does not exist or the member is not present.
+
+**`SCARD`** `key`  
+Return: integer, the set cardinality (member count), or `0` if the key does not exist.
+
+**`SMEMBERS`** `key`  
+Return all members of the set. Order is undefined.  
 Return: array of bulk strings; empty array if the key does not exist.
 
 ## Contribution and Copyright

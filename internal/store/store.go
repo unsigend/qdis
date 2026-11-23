@@ -67,3 +67,18 @@ func (s *Store) getItem(key string) (*Item, bool) {
 	}
 	return item, true
 }
+
+// getItemAs returns the value at key asserted as T (after lazy expiry).
+// It returns ErrKeyNotFound or ErrWrongType.
+func getItemAs[T any](s *Store, key string) (T, error) {
+	var zero T
+	item, found := s.getItem(key)
+	if !found {
+		return zero, ErrKeyNotFound
+	}
+	val, ok := item.val.(T)
+	if !ok {
+		return zero, ErrWrongType
+	}
+	return val, nil
+}

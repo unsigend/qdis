@@ -12,18 +12,6 @@ const (
 	OrderRight
 )
 
-func (s *Store) getList(key string) (*deque.Deque, error) {
-	item, found := s.getItem(key)
-	if !found {
-		return nil, ErrKeyNotFound
-	}
-	val, ok := item.val.(*deque.Deque)
-	if !ok {
-		return nil, ErrWrongType
-	}
-	return val, nil
-}
-
 // ListPush inserts values at the left (OrderLeft) or right (OrderRight) of the list.
 // Missing keys are created. It returns the new length, ErrInvalidOrder, or ErrWrongType.
 func (s *Store) ListPush(key string, order int, values ...string) (int, error) {
@@ -61,7 +49,7 @@ func (s *Store) ListPop(key string, order int) (string, error) {
 		return "", ErrInvalidOrder
 	}
 
-	val, err := s.getList(key)
+	val, err := getItemAs[*deque.Deque](s, key)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +69,7 @@ func (s *Store) ListPop(key string, order int) (string, error) {
 // ListLen returns the length of the list at key.
 // It returns ErrKeyNotFound or ErrWrongType.
 func (s *Store) ListLen(key string) (int, error) {
-	list, err := s.getList(key)
+	list, err := getItemAs[*deque.Deque](s, key)
 	if err != nil {
 		return 0, err
 	}
@@ -91,7 +79,7 @@ func (s *Store) ListLen(key string) (int, error) {
 // ListRange returns elements from start to stop inclusive (Redis index rules).
 // It returns ErrKeyNotFound or ErrWrongType.
 func (s *Store) ListRange(key string, start, stop int) ([]string, error) {
-	list, err := s.getList(key)
+	list, err := getItemAs[*deque.Deque](s, key)
 	if err != nil {
 		return nil, err
 	}
