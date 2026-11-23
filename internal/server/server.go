@@ -2,7 +2,12 @@
 // Copyright (C) 2026 - 2027 Yixiang Qiu. All rights reserved.
 // Use of this source code is governed by GPL-3. See LICENSE.
 
-// Package server implements the qdis server.
+// Package server implements the TCP accept loop and single-threaded command executor.
+//
+// Concurrency is multiple-producer, single-consumer: each connection goroutine
+// parses RESP and enqueues jobs; one run goroutine executes against Store.
+// Producers never touch Store. Sending on job.reply is the happens-before edge
+// that publishes the write to the waiting producer.
 package server
 
 import (
@@ -19,25 +24,14 @@ import (
 	"github.com/unsigend/qdis/internal/store"
 )
 
-// maxJobs is the maximum number of jobs that can be queued.
 const maxJobs = 64
-
-// Concurrency follows a multiple-producer, single-consumer pattern.
-// ListenAndServe accepts connections and starts one serve goroutine per
-// connection. Each serve goroutine is a producer: it parses RESP, sends a
-// job on Server.jobs, waits on that job's reply channel, then flushes.
-// Producers never touch Store.
-//
-// A single run goroutine is the consumer. It ranges Server.jobs, executes
-// each command, and sends the result on job.reply. The send on reply is the
-// happens-before that publishes the write to the waiting producer.
 
 const (
 	jobCmd = iota
 	jobExpire
 )
 
-// job is one command for the executor.
+// job is one unit of work for the executor.
 type job struct {
 	cmd   *cmds.Command
 	reply chan error
@@ -45,18 +39,18 @@ type job struct {
 	kind  int
 }
 
-// Server is the qdis server.
+// Server is a Redis-protocol TCP server backed by a Store.
 type Server struct {
 	addr     string
 	store    *store.Store
-	jobs     chan job        // many serve goroutines send, one run goroutine receives
-	ctx      context.Context // context for the server
+	jobs     chan job // many serve goroutines send; one run goroutine receives
+	ctx      context.Context
 	cancel   context.CancelFunc
 	listener net.Listener
 	mu       sync.Mutex // protects listener
 }
 
-// NewServer creates a new server.
+// NewServer returns a Server that will listen on addr.
 func NewServer(addr string, store *store.Store) *Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
@@ -70,9 +64,7 @@ func NewServer(addr string, store *store.Store) *Server {
 	}
 }
 
-// serve serves a single connection.
-// It only reads and parses the command, the executor will run the command.
-// Enqueues commands into the job queue and wait for the reply in the job's reply channel.
+// serve handles one client connection: parse, enqueue, wait for reply, flush.
 func serve(ctx context.Context, conn net.Conn, jobs chan job) error {
 	defer func() {
 		if err := conn.Close(); err != nil {
@@ -127,7 +119,7 @@ func serve(ctx context.Context, conn net.Conn, jobs chan job) error {
 	}
 }
 
-// run runs the commands in the job queue.
+// run is the single consumer that executes jobs against store.
 func run(ctx context.Context, jobs chan job, store *store.Store) {
 	for {
 		select {
@@ -148,7 +140,7 @@ func run(ctx context.Context, jobs chan job, store *store.Store) {
 	}
 }
 
-// expire runs the expire cycle every 200 microseconds.
+// expire enqueues an expire-cycle job about every 200ms.
 func expire(ctx context.Context, jobs chan job) {
 	ticker := time.NewTicker(time.Millisecond * 200)
 	defer ticker.Stop()
@@ -167,8 +159,7 @@ func expire(ctx context.Context, jobs chan job) {
 	}
 }
 
-// ListenAndServe listens on the TCP network address s.addr
-// and serves requests to the server.
+// ListenAndServe listens on s.addr and serves connections until Close or error.
 func (s *Server) ListenAndServe() error {
 	listener, err := net.Listen("tcp", s.addr)
 	if err != nil {
@@ -203,7 +194,7 @@ func (s *Server) ListenAndServe() error {
 	}
 }
 
-// Close closes the server.
+// Close cancels the server context and closes the listener.
 func (s *Server) Close() error {
 	s.cancel()
 	s.mu.Lock()

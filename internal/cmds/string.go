@@ -2,7 +2,6 @@
 // Copyright (C) 2026 - 2027 Yixiang Qiu. All rights reserved.
 // Use of this source code is governed by GPL-3. See LICENSE.
 
-// Package cmds implements the commands.
 package cmds
 
 import (

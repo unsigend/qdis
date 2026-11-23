@@ -2,7 +2,6 @@
 // Copyright (C) 2026 - 2027 Yixiang Qiu. All rights reserved.
 // Use of this source code is governed by GPL-3. See LICENSE.
 
-// Package cmds implements the commands.
 package cmds
 
 import (
@@ -59,6 +58,9 @@ func (c *Command) hdelCmd(w *resp.Writer, st *store.Store) error {
 	}
 	n, err := st.HashDelete(c.Args[0], c.Args[1:]...)
 	if err != nil {
+		if errors.Is(err, store.ErrKeyNotFound) {
+			return w.WriteInt(0)
+		}
 		if errors.Is(err, store.ErrWrongType) {
 			return wrongTypeErr(w)
 		}
@@ -74,6 +76,9 @@ func (c *Command) hlenCmd(w *resp.Writer, st *store.Store) error {
 	}
 	n, err := st.HashLen(c.Args[0])
 	if err != nil {
+		if errors.Is(err, store.ErrKeyNotFound) {
+			return w.WriteInt(0)
+		}
 		if errors.Is(err, store.ErrWrongType) {
 			return wrongTypeErr(w)
 		}
@@ -89,6 +94,9 @@ func (c *Command) hgetallCmd(w *resp.Writer, st *store.Store) error {
 	}
 	items, err := st.HashGetAll(c.Args[0])
 	if err != nil {
+		if errors.Is(err, store.ErrKeyNotFound) {
+			return w.WriteArray(0)
+		}
 		if errors.Is(err, store.ErrWrongType) {
 			return wrongTypeErr(w)
 		}

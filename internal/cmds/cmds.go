@@ -2,7 +2,7 @@
 // Copyright (C) 2026 - 2027 Yixiang Qiu. All rights reserved.
 // Use of this source code is governed by GPL-3. See LICENSE.
 
-// Package cmds implements the commands.
+// Package cmds implements Redis command handlers over store and RESP.
 package cmds
 
 import (
@@ -14,22 +14,22 @@ import (
 	"github.com/unsigend/qdis/internal/store"
 )
 
-// ErrInvalidCommand is returned when a command is invalid.
+// ErrInvalidCommand is returned when the command name is unknown.
 var ErrInvalidCommand = errors.New("invalid command")
 
-// ErrInvalidValue is returned when a value is invalid.
+// ErrInvalidValue is returned when raw command bytes are empty or malformed.
 var ErrInvalidValue = errors.New("invalid value")
 
-// ErrQuit is returned when the QUIT command is received.
+// ErrQuit is returned when QUIT has been handled and the connection should close.
 var ErrQuit = errors.New("quit")
 
-// Command is a command.
+// Command is a parsed Redis command name and arguments.
 type Command struct {
 	Name string
 	Args []string
 }
 
-// NewCommand creates a new command.
+// NewCommand returns a Command with the given name and args.
 func NewCommand(name string, args ...string) *Command {
 	return &Command{
 		Name: name,
@@ -37,8 +37,8 @@ func NewCommand(name string, args ...string) *Command {
 	}
 }
 
-// NewCommandRaw creates a new command from a raw command.
-// Assume the first element is the command name, and the rest are the arguments.
+// NewCommandRaw builds a Command from a RESP array of bulk strings.
+// raw[0] is the command name; the rest are arguments.
 func NewCommandRaw(raw [][]byte) (*Command, error) {
 	if len(raw) == 0 {
 		return nil, ErrInvalidValue
@@ -52,7 +52,7 @@ func NewCommandRaw(raw [][]byte) (*Command, error) {
 	return &cmd, nil
 }
 
-// cmdtable is a table of commands.
+// cmdtable maps uppercase command names to handlers.
 var cmdtable = map[string]func(*Command, *resp.Writer, *store.Store) error{
 	// connection commands
 	"PING": (*Command).pingCmd,
@@ -98,7 +98,8 @@ var cmdtable = map[string]func(*Command, *resp.Writer, *store.Store) error{
 	"HGETALL": (*Command).hgetallCmd,
 }
 
-// RunCommand runs a command.
+// RunCommand dispatches c to the matching handler.
+// It returns ErrInvalidCommand if the name is unknown.
 func (c *Command) RunCommand(w *resp.Writer, store *store.Store) error {
 	cmd, ok := cmdtable[strings.ToUpper(c.Name)]
 	if !ok {
@@ -107,26 +108,24 @@ func (c *Command) RunCommand(w *resp.Writer, store *store.Store) error {
 	return cmd(c, w, store)
 }
 
-// badArgErr writes an error message for wrong number of arguments.
+// badArgErr writes a wrong-arity RESP error for cmd.
 func badArgErr(w *resp.Writer, cmd string) error {
 	return w.WriteError(fmt.Sprintf("ERR wrong number of arguments for '%s' command", cmd))
 }
 
-// wrongTypeErr writes an error message for wrong type.
+// wrongTypeErr writes the standard Redis WRONGTYPE RESP error.
 func wrongTypeErr(w *resp.Writer) error {
 	return w.WriteError("WRONGTYPE Operation against a key holding the wrong kind of value")
 }
 
-// badIntErr writes an error message for wrong integer.
+// badIntErr writes the standard Redis integer parse RESP error.
 func badIntErr(w *resp.Writer) error {
 	return w.WriteError("ERR value is not an integer or out of range")
 }
 
-// checkInt checks if a value is a valid integer.
-// Returns: true if the value is a valid integer, false otherwise.
+// checkInt reports whether value is an acceptable Redis integer token
+// (rejects leading +, leading zeros, and similar forms).
 func checkInt(value string) bool {
-	// check if the value is a valid integer
-	// +8, 08, -08, 008, etc. are invalid
 	if strings.HasPrefix(value, "+") ||
 		(len(value) > 1 && value[0] == '0') ||
 		(len(value) > 1 && value[0] == '-' && value[1] == '0') {

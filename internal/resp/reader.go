@@ -2,9 +2,6 @@
 // Copyright (C) 2026 - 2027 Yixiang Qiu. All rights reserved.
 // Use of this source code is governed by GPL-3. See LICENSE.
 
-// Package resp implements the redis RESP (REdis Serialization Protocol),
-// a simple protocol for serializing and deserializing data in Redis.
-// Reference:  https://redis.io/docs/latest/develop/reference/protocol-spec/
 package resp
 
 import (
@@ -13,20 +10,19 @@ import (
 	"strconv"
 )
 
-// Reader is a reader that reads RESP values from an io.Reader.
+// Reader decodes RESP values from an underlying buffered reader.
 type Reader struct {
 	r *bufio.Reader
 }
 
-// NewReader creates a new RESP reader.
+// NewReader returns a Reader that reads from r.
 func NewReader(r io.Reader) *Reader {
 	return &Reader{
 		r: bufio.NewReader(r),
 	}
 }
 
-// readSegment reads a segment of a RESP value that ends with '\r\n'.
-// It returns the segment data without the '\r\n'.
+// readSegment reads one CRLF-terminated line without the trailing CRLF.
 func (r *Reader) readSegment() ([]byte, error) {
 	line, err := r.r.ReadSlice('\n')
 
@@ -41,8 +37,7 @@ func (r *Reader) readSegment() ([]byte, error) {
 	return append([]byte(nil), line[:len(line)-2]...), nil
 }
 
-// readHeader reads the header of a RESP value.
-// It returns the length of the value and an error if any.
+// readHeader reads an array header and returns the element count.
 func (r *Reader) readHeader() (int, error) {
 	seg, err := r.readSegment()
 	if err != nil {
@@ -62,15 +57,14 @@ func (r *Reader) readHeader() (int, error) {
 		return 0, err
 	}
 
-	if length < 1 { // for read command it must be at least 1
+	if length < 1 { // commands require at least one element
 		return 0, ErrInvalidValue
 	}
 
 	return length, nil
 }
 
-// ReadBulk reads a bulk string from the RESP reader.
-// It returns the bulk string and an error if any.
+// ReadBulk reads a RESP bulk string. A null bulk returns nil, nil.
 func (r *Reader) ReadBulk() ([]byte, error) {
 	seg, err := r.readSegment()
 	if err != nil {
@@ -117,7 +111,7 @@ func (r *Reader) ReadBulk() ([]byte, error) {
 	return buf, nil
 }
 
-// ReadCmd reads a command from the RESP reader.
+// ReadCmd reads one RESP array of bulk strings as a command.
 func (r *Reader) ReadCmd() ([][]byte, error) {
 	var cmd [][]byte
 
@@ -137,8 +131,7 @@ func (r *Reader) ReadCmd() ([][]byte, error) {
 	return cmd, nil
 }
 
-// ReadString reads a simple string from the RESP reader.
-// It returns the simple string and an error if any.
+// ReadString reads a RESP simple string.
 func (r *Reader) ReadString() (string, error) {
 	seg, err := r.readSegment()
 	if err != nil {
@@ -156,8 +149,7 @@ func (r *Reader) ReadString() (string, error) {
 	return string(seg[1:]), nil
 }
 
-// ReadError reads an error from the RESP reader.
-// It returns the error message and an error if any.
+// ReadError reads a RESP error message string (without writing a Go error for the payload).
 func (r *Reader) ReadError() (string, error) {
 	seg, err := r.readSegment()
 	if err != nil {
@@ -175,8 +167,7 @@ func (r *Reader) ReadError() (string, error) {
 	return string(seg[1:]), nil
 }
 
-// ReadInt reads an integer from the RESP reader.
-// It returns the integer and an error if any.
+// ReadInt reads a RESP integer.
 func (r *Reader) ReadInt() (int64, error) {
 	seg, err := r.readSegment()
 	if err != nil {
