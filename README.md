@@ -1,10 +1,89 @@
+<p align="center">
+  <img src="assets/logo.png" alt="qdis logo" width="420"/>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPLv3" />
+  <img src="https://img.shields.io/badge/version-0.1.0-orange" alt="0.1.0" />
+  <img src="https://img.shields.io/badge/language-Go-00ADD8" alt="Go" />
+  <img src="https://img.shields.io/badge/protocol-RESP2-red" alt="RESP2" />
+  <img src="https://img.shields.io/badge/redis-compatible-success" alt="Redis compatible" />
+</p>
+
 # qdis
 
-qdis is an efficient in-memory cache written in Go. It speaks the Redis protocol and is intended for use with `redis-cli` and `redis-benchmark`.
+qdis is an efficient in-memory cache written in Go. It speaks the Redis protocol (RESP2) and is intended for use with `redis-cli` and `redis-benchmark`.
 
-Current version: `v0.1.0`
+It implements a Redis-compatible command subset for strings, lists, hashes, and sets, with key expiry, on a single logical database.
 
-For copyright information, see the file `LICENSE` in this directory.
+| Property | Value |
+| :--- | :--- |
+| Language | Go |
+| Protocol | RESP2 |
+| Default listen | `127.0.0.1:6379` |
+| License | [GPLv3](LICENSE) |
+| Output | `build/qdis` |
+
+## Table of Contents
+
+1. [Features](#features)
+2. [Quick Start](#quick-start)
+3. [Architecture](#architecture)
+4. [Build](#build)
+5. [Commands](#commands)
+   * [Connection](#connection)
+   * [Generic](#generic)
+   * [String](#string)
+   * [List](#list)
+   * [Hash](#hash)
+   * [Set](#set)
+6. [Limits](#limits)
+7. [Contribution and Copyright](#contribution-and-copyright)
+
+## Features
+
+- **Redis wire protocol** — RESP2, so stock `redis-cli` and `redis-benchmark` work without a custom client
+- **In-memory keyspace** — strings, lists, hashes, and sets, with Redis-style `WRONGTYPE` errors
+- **TTL** — `EXPIRE` / `PEXPIRE`, `TTL` / `PTTL`, `PERSIST`; lazy expiry on access plus an active expire cycle
+- **Pipelining** — each connection parses and enqueues commands independently
+- **Single executor** — one goroutine mutates the store, matching Redis’s single-threaded command model
+- **Stdlib only** in the server core — no third-party runtime dependencies
+
+## Quick Start
+
+Requires Go and GNU Make. Redis tools (`redis-cli`) are optional but recommended for talking to the server.
+
+```bash
+make build
+./build/qdis
+```
+
+In another terminal:
+
+```bash
+redis-cli PING
+redis-cli SET foo bar
+redis-cli GET foo
+```
+
+Listen on another address:
+
+```bash
+./build/qdis -addr 0.0.0.0:6379
+```
+
+## Architecture
+
+qdis is a TCP server with **many I/O goroutines and one command executor**.
+
+| Piece | Role |
+| :--- | :--- |
+| Accept loop | Listens on `-addr` (default `127.0.0.1:6379`) |
+| Connection goroutine | Reads RESP2, builds a command, enqueues a job, waits for the reply, flushes |
+| Executor | Single consumer; runs commands against the in-memory store |
+| Expire ticker | About every 200 ms, samples keys and drops expired ones |
+
+Producers never touch the store. A reply on the job channel is the happens-before edge that publishes the write back to the waiting connection. There is one logical database; `SELECT` is not implemented.
 
 ## Build
 
@@ -200,6 +279,20 @@ Return: integer, the set cardinality (member count), or `0` if the key does not 
 Return all members of the set. Order is undefined.  
 Return: array of bulk strings; empty array if the key does not exist.
 
+## Limits
+
+qdis is a Redis-compatible subset, not a drop-in Redis replacement.
+
+- **RESP2 only** — no RESP3 / `HELLO`
+- **One database** — no `SELECT`
+- **Command surface** — only the forms listed above (`SET key value`, not `SET` options such as `NX` / `XX` / `EX`)
+- **No persistence** — process restart drops the keyspace
+- **No replication, pub/sub, transactions, or sorted sets** yet
+
+Unknown commands return `ERR unknown command '<name>'`.
+
 ## Contribution and Copyright
 
-Contributions are welcome. Copyright (C) 2026–2027 Yixiang Qiu. qdis is released under the GNU GPL v3. See `LICENSE`.
+Contributions are welcome. Please keep changes focused, match existing command semantics, and run `make test` (and `make race` when touching concurrency) before submitting.
+
+Copyright (C) 2026–2027 Yixiang Qiu. qdis is released under the GNU GPL v3. See [LICENSE](LICENSE).
